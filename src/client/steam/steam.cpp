@@ -3,11 +3,8 @@
 
 #include <utils/nt.hpp>
 #include <utils/io.hpp>
-#include <utils/flags.hpp>
 
 #include "loader/component_loader.hpp"
-
-#include "../component/steam_proxy.hpp"
 
 namespace steam
 {
@@ -251,26 +248,16 @@ namespace steam
 
 	bool SteamAPI_Init()
 	{
-		const std::filesystem::path steam_path = steam::SteamAPI_GetSteamInstallPath();
-		if (steam_path.empty() || ::utils::flags::has_flag("nosteam"))
+		// never load Steam's dlls, but WinMain quits after Com_Init unless these two look loaded
+		if (!GetModuleHandleA("steamclient64.dll"))
 		{
-			// without steamclient64.dll or gameoverlayrenderer64.dll, WinMain quietly returns 0 right after Com_Init. we add these here to combat this
 			add_ldr_entry(create_stand_in_image("steamclient64.pdb"), 0x1000, "steamclient64.dll");
-			add_ldr_entry(create_stand_in_image("GameOverlayRenderer64.pdb"), 0x1000, "gameoverlayrenderer64.dll");
-			return true;
 		}
 
-		const auto app_id = std::to_string(SteamUtils()->GetAppID());
-		SetEnvironmentVariableA("SteamAppId", app_id.data());
-		SetEnvironmentVariableA("SteamGameId", app_id.data());
-		SetEnvironmentVariableA("SteamOverlayGameId", app_id.data());
-
-		::utils::nt::library::load(steam_path / "tier0_s64.dll");
-		::utils::nt::library::load(steam_path / "vstdlib_s64.dll");
-		::utils::nt::library::load(steam_path / "gameoverlayrenderer64.dll");
-		::utils::nt::library::load(steam_path / "steamclient64.dll");
-
-		steam_proxy::initialize();
+		if (!GetModuleHandleA("gameoverlayrenderer64.dll"))
+		{
+			add_ldr_entry(create_stand_in_image("GameOverlayRenderer64.pdb"), 0x1000, "gameoverlayrenderer64.dll");
+		}
 
 		return true;
 	}

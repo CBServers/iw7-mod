@@ -42,9 +42,6 @@ namespace discord
 	// The current joinable transport, or empty when not joinable (menu / private / unreachable).
 	std::optional<join_transport> get_join_transport();
 
-	// Queue a structured join to run once the game is ready; invite joins arrive mid-load and would crash.
-	void queue_join(const std::string& token, const std::string& address);
-
 	// Launcher ownership signal: native RPC goes silent while the launcher owns presence, resumes on release.
 	void set_launcher_presence_owner(bool launcher_owns);
 }

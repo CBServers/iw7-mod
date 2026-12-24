@@ -4,6 +4,7 @@
 #include "console/console.hpp"
 #include "command.hpp"
 #include "discord.hpp"
+#include "launcher_join.hpp"
 #include "nat.hpp"
 #include "network.hpp"
 #include "party.hpp"
@@ -61,13 +62,6 @@ namespace discord
 		game::Material* default_avatar_material{};
 
 		constexpr auto* JOIN_SECRET_PREFIX = "iw7:1:";
-
-		// Invite-driven joins wait here until the game is ready to act on a connect.
-		std::mutex pending_route_mutex;
-		std::optional<std::pair<std::string, std::string>> pending_route; // (token, address)
-
-		// Set once the engine reaches the menu; connect/network are live only after this.
-		std::atomic_bool game_initialized{false};
 
 		// Ownership handoff. wire_* is set from the IPC IO thread; the rest is main-thread only.
 		constexpr auto OWNERSHIP_RELEASE_GRACE = 5s;
@@ -231,52 +225,6 @@ namespace discord
 
 			address = network::address_to_string(parsed);
 			return true;
-		}
-
-		// Route a structured join: token "-"/empty => direct connect, else NAT punch. Main pipeline only.
-		void route_join(const std::string& token, const std::string& address)
-		{
-			if (token.empty() || token == "-")
-			{
-				// party::connect directly; the "connect" command refuses while ingame.
-				const auto target = network::address_from_string(address);
-				if (network::is_connectable_address(target))
-				{
-					party::connect(target);
-				}
-				return;
-			}
-
-			// Hole-punch toward the host; falls back to `address` (port-forward/VPN).
-			nat::begin_join(token, address);
-		}
-
-		// True once the game can act on a connect (menu reached, online data synced); routing earlier crashes.
-		bool join_ready()
-		{
-			return game_initialized.load() && game::Live_SyncOnlineDataFlags(0) == 0;
-		}
-
-		// Drains an invite-driven join, but only once join_ready() (routing mid-load crashes).
-		void process_pending_route()
-		{
-			if (!join_ready())
-			{
-				return; // engine still coming up; keep waiting
-			}
-
-			std::pair<std::string, std::string> route;
-			{
-				std::lock_guard<std::mutex> lock(pending_route_mutex);
-				if (!pending_route)
-				{
-					return;
-				}
-				route = std::move(*pending_route);
-				pending_route.reset();
-			}
-
-			route_join(route.first, route.second);
 		}
 
 		// Native<->silent handoff, debounced on release so a launcher restart doesn't flicker the card.
@@ -570,8 +518,7 @@ namespace discord
 				address = network::address_to_string(parsed);
 			}
 
-			// Queue like launcher joins; process_pending_route routes once join_ready().
-			queue_join(token, address);
+			launcher_join::queue(token, address);
 		}
 
 		/*
@@ -774,12 +721,6 @@ namespace discord
 		return transport;
 	}
 
-	void queue_join(const std::string& token, const std::string& address)
-	{
-		std::lock_guard<std::mutex> lock(pending_route_mutex);
-		pending_route = std::make_pair(token, address);
-	}
-
 	void set_launcher_presence_owner(const bool launcher_owns)
 	{
 		wire_launcher_owns.store(launcher_owns);
@@ -805,24 +746,21 @@ namespace discord
 
 			Discord_Initialize("1215500480873103400", &handlers, 1, nullptr);
 
+			/*
 			scheduler::on_game_initialized([]
 			{
-				game_initialized = true;
-				/*
 				scheduler::once(download_default_avatar, scheduler::async);
 				set_default_bindings();
-				*/
 			}, scheduler::pipeline::main);
+			*/
 
 			// 2s is cheap post-candidate-cache (no probes per tick); discord-rpc absorbs repeat updates.
 			scheduler::loop(update_discord, scheduler::pipeline::main, 2s);
 
-			// One main-pipeline tick: Discord callbacks and join routing drive nat/network state that is main-only.
 			scheduler::loop([]
 			{
 				Discord_RunCallbacks();
 				ownership_tick();
-				process_pending_route();
 			}, scheduler::pipeline::main, 250ms);
 
 			initialized_ = true;

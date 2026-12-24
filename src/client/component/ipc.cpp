@@ -5,6 +5,7 @@
 #include "discord.hpp"
 #include "friends.hpp"
 #include "ipc.hpp"
+#include "launcher_join.hpp"
 #include "nat.hpp"
 #include "scheduler.hpp"
 #include "toast.hpp"
@@ -279,7 +280,7 @@ namespace ipc
 			if (accepted)
 			{
 				// Defer until the game is ready; a cold-launched invite arrives mid-load and would crash.
-				discord::queue_join(token, address);
+				launcher_join::queue(token, address);
 			}
 
 			// Through rapidjson so a hostile/odd id can't splice or break the line protocol.

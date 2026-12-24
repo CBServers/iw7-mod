@@ -71,6 +71,29 @@ namespace network
 			return utils::hook::invoke<bool>(0x1409B2250, client_num, from, msg, time);
 		}
 
+		utils::hook::detour cl_connectionless_packet_hook;
+
+		// Only the MP/CP client hands packets to us; without it the answers to a connect would be dropped.
+		bool cl_connectionless_packet_stub(int client_num, game::netadr_s* from, game::msg_t* msg, int time)
+		{
+			const auto mode = game::Com_GameMode_GetActiveGameMode();
+			if (mode != game::GAME_MODE_MP && mode != game::GAME_MODE_CP && game::Cmd_Argc() > 0)
+			{
+				static const std::unordered_set<std::string> join_commands
+				{
+					"inforesponse", "privpeer", "privreject", "punch", "punchack",
+				};
+
+				const auto* command = game::Cmd_Argv(0);
+				if (join_commands.contains(utils::string::to_lower(command)) && handle_command(from, command, msg))
+				{
+					return true;
+				}
+			}
+
+			return cl_connectionless_packet_hook.invoke<bool>(client_num, from, msg, time);
+		}
+
 		void sockadr_to_netadr(const sockaddr* s, game::netadr_s* a)
 		{
 			if (s->sa_family == 2)
@@ -374,6 +397,11 @@ namespace network
 
 			// intercept command handling
 			utils::hook::call(0x1403572B7, cl_dispatch_connectionless_packet_stub);
+
+			if (!game::environment::is_dedi())
+			{
+				cl_connectionless_packet_hook.create(0x140343240, cl_connectionless_packet_stub);
+			}
 
 			// handle xuid without secure connection
 			//utils::hook::nop(0x140C53315, 2);

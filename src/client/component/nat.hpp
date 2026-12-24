@@ -34,6 +34,9 @@ namespace nat
 	// Joiner: punch toward the host; on failure connect fallback_address, else error.
 	void begin_join(const std::string& token, const std::string& fallback_address);
 
+	// Joiner: stop punching for begin_join; does nothing once it connected (main thread only).
+	void cancel_join();
+
 	// The connect query reached our own game (same-NAT hairpin): drop that candidate and keep punching.
 	// False when there is no punch to resume (main thread only).
 	bool on_self_connect(const game::netadr_s& target);

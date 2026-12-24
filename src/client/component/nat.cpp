@@ -359,7 +359,11 @@ namespace nat
 				return;
 			}
 
-			party::connect(target);
+			// The host stops punching while we switch modes, so that needs a new punch, not just a new connect.
+			party::connect(target, [token = punch.token, fallback = punch.fallback_address]
+			{
+				begin_join(token, fallback);
+			});
 
 			// Adopt the host's token as our match identity only once we actually connect, so a
 			// punch that never lands can't mislabel the match we're still sitting in.
@@ -656,6 +660,14 @@ namespace nat
 		console::info("[nat] joining token=%s (fallback=%s)\n", token.data(),
 			fallback_address.empty() ? "none" : fallback_address.data());
 		send_to_rendezvous("privJoin", token);
+	}
+
+	void cancel_join()
+	{
+		if (punch.active && punch.joining)
+		{
+			punch = punch_attempt{};
+		}
 	}
 
 	class component final : public component_interface

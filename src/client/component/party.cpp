@@ -9,6 +9,7 @@
 
 #include "command.hpp"
 #include "console/console.hpp"
+#include "mode_switch.hpp"
 #include "nat.hpp"
 #include "network.hpp"
 #include "profile_infos.hpp"
@@ -387,6 +388,64 @@ namespace party
 	{
 		connection_state server_connection_state{};
 		std::optional<discord_information> server_discord_info{};
+
+		constexpr auto ANSWER_LIMIT = 10s;
+		constexpr auto RESEND_INTERVAL = 2s;
+
+		struct
+		{
+			std::function<void()> start_over;
+			game::GameModeType asked_in_mode;
+			std::chrono::steady_clock::time_point asked_at;
+			std::chrono::steady_clock::time_point resent_at;
+			bool popup_seen;
+		} pending_connect{};
+
+		bool is_awaiting_answer()
+		{
+			return server_connection_state.hostDefined && !server_connection_state.answered;
+		}
+
+		bool needs_mode_switch(const game::GameModeType mode)
+		{
+			if (mode != game::Com_GameMode_GetActiveGameMode())
+			{
+				return true;
+			}
+
+			// The player picked the mode while we asked the server, so it may still be signing in.
+			return mode != pending_connect.asked_in_mode && mode != mode_switch::get_ready_mode();
+		}
+
+		void check_pending_connect()
+		{
+			if (!is_awaiting_answer())
+			{
+				return;
+			}
+
+			if (mode_switch::is_menu_open("AcceptingInvite"))
+			{
+				pending_connect.popup_seen = true;
+			}
+			else if (pending_connect.popup_seen)
+			{
+				console::info("[party] connect cancelled by the player\n");
+				server_connection_state.answered = true;
+				return;
+			}
+
+			const auto now = std::chrono::steady_clock::now();
+			if (now - pending_connect.asked_at >= ANSWER_LIMIT)
+			{
+				info_response_error("Connection failed: The server did not respond.");
+			}
+			else if (now - pending_connect.resent_at >= RESEND_INTERVAL)
+			{
+				pending_connect.resent_at = now;
+				network::send(server_connection_state.host, "getInfo", server_connection_state.challenge);
+			}
+		}
 
 		bool preloaded_map = false;
 
@@ -986,8 +1045,22 @@ namespace party
 		return count;
 	}
 
-	void connect(const game::netadr_s& target)
+	void connect(const game::netadr_s& target, std::function<void()> start_over)
 	{
+		mode_switch::cancel();
+
+		if (!start_over)
+		{
+			nat::cancel_join();
+			start_over = [target] { connect(target); };
+		}
+
+		pending_connect.start_over = std::move(start_over);
+		pending_connect.asked_in_mode = game::Com_GameMode_GetActiveGameMode();
+		pending_connect.asked_at = std::chrono::steady_clock::now();
+		pending_connect.resent_at = pending_connect.asked_at;
+		pending_connect.popup_seen = false;
+
 		command::execute("luiOpenPopup AcceptingInvite", true);
 
 		profile_infos::clear_profile_infos();
@@ -995,15 +1068,28 @@ namespace party
 		server_connection_state.host = target;
 		server_connection_state.challenge = utils::cryptography::random::get_challenge();
 		server_connection_state.hostDefined = true;
+		server_connection_state.answered = false;
 
 		network::send(target, "getInfo", server_connection_state.challenge);
 	}
 
+	void cancel_connect()
+	{
+		mode_switch::cancel();
+
+		if (is_awaiting_answer())
+		{
+			server_connection_state.answered = true;
+			command::execute("luiLeaveMenu AcceptingInvite", true);
+		}
+	}
+
 	void info_response_error(const std::string& error)
 	{
+		server_connection_state.answered = true;
 		command::execute("luiLeaveMenu AcceptingInvite", true);
 
-		game::shared::menu_error(error);
+		mode_switch::show_error(error);
 	}
 
 	void clear_sv_motd()
@@ -1501,6 +1587,8 @@ namespace party
 				return;
 			}
 
+			scheduler::loop(check_pending_connect, scheduler::pipeline::main, 250ms);
+
 			network::on("memberInfoUpdate", [](const game::netadr_s&, const std::string_view& data)
 			{
 				utils::info_string info{ data }; 
@@ -1526,7 +1614,7 @@ namespace party
 				const utils::info_string info{ data };
 				server_list::handle_info_response(target, info);
 
-				if (server_connection_state.host != target)
+				if (server_connection_state.host != target || server_connection_state.answered)
 				{
 					return;
 				}
@@ -1543,6 +1631,9 @@ namespace party
 					info_response_error("Connection failed: Invalid challenge.");
 					return;
 				}
+
+				// A repeated request gets repeated answers; only the first one counts.
+				server_connection_state.answered = true;
 
 				// Our own xuid means the address hairpinned back to this machine's port mapping.
 				const auto own_xuid = utils::string::va("%llX", steam::SteamUser()->GetSteamID().bits);
@@ -1567,19 +1658,9 @@ namespace party
 				}
 
 				const auto target_mode = game::GameModeType(std::atoi(info.get("playmode").data()));
-				if (target_mode != game::Com_GameMode_GetActiveGameMode())
+				if (target_mode != game::GAME_MODE_MP && target_mode != game::GAME_MODE_CP)
 				{
-					// iw7 is one binary but `connect` can't cross play modes; tell the user which to switch to.
-					if (target_mode == game::GAME_MODE_MP || target_mode == game::GAME_MODE_CP)
-					{
-						info_response_error(utils::string::va(
-							"Invalid playmode. Switch to %s to join this server.",
-							game::G_GAME_MODE_STRINGS_FORMATTED[target_mode]));
-					}
-					else
-					{
-						info_response_error("Connection failed: Invalid playmode.");
-					}
+					info_response_error("Connection failed: Invalid playmode.");
 					return;
 				}
 
@@ -1616,6 +1697,13 @@ namespace party
 				if (info.get("joinable") == "0"s && network::is_valid_public_ip(target))
 				{
 					info_response_error("This match is not open to joining. Ask the host to open it from the pause menu.");
+					return;
+				}
+
+				if (needs_mode_switch(target_mode))
+				{
+					command::execute("luiLeaveMenu AcceptingInvite", true);
+					mode_switch::start(target_mode, pending_connect.start_over);
 					return;
 				}
 

@@ -36,9 +36,12 @@ namespace game
 
 	WEAK symbol<void(GameModeType)> Com_GameMode_SetDesiredGameMode{ 0x1405AFDA0 };
 	WEAK symbol<GameModeType()> Com_GameMode_GetActiveGameMode{ 0x1405AFD50 };
+	WEAK symbol<bool()> Com_GameMode_HasPendingChange{ 0x1405AFD90 };
 	WEAK symbol<bool(const char* name)> Com_GameMode_SupportsMap{ 0x1405AFE10 };
 	WEAK symbol<bool(Com_GameMode_Feature)> Com_GameMode_SupportsFeature{ 0x1405AFDE0 };
 	WEAK symbol<bool(int)> Com_GameMode_SupportsFeatureInt{ 0x1405AFDE0 };
+
+	WEAK symbol<bool()> Com_GameStart_IsActive{ 0x1405B0310 };
 
 	WEAK symbol<bool()> Com_IsAnyLocalServerStarting{ 0x140BAD9C0 };
 	WEAK symbol<bool()> Com_IsAnyLocalServerRunning{ 0x140BAD9A0 };
@@ -340,6 +343,7 @@ namespace game
 	WEAK symbol<void(int)> SND_StopSounds{ 0x140CA06E0 };
 	WEAK symbol<void(const char*)> SND_SetMusicState{ 0x140C9E110 };
 
+	WEAK symbol<int(int localClientNum, int menu)> UI_SetActiveMenu{ 0x140CC97F0 };
 	WEAK symbol<void()> UI_MissingMapError{ 0x140CC7800 };
 	WEAK symbol<const char* (const char*)> UI_GetMapDisplayName{ 0x140CC6270 };
 	WEAK symbol<const char* (const char*)> UI_GetGameTypeDisplayName{ 0x140CC61C0 };

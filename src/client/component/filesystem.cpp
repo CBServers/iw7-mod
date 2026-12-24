@@ -61,7 +61,10 @@ namespace filesystem
 
 		void fs_display_path()
 		{
-			console::info("Current language: %s\n", game::SEH_GetLanguageName(*reinterpret_cast<int*>(0x1474C6420)));
+			const auto* language = *game::loc_language
+				? game::SEH_GetCurrentLanguageName()
+				: game::SEH_GetLanguageName(*game::loc_defaultLanguage);
+			console::info("Current language: %s\n", language);
 			console::info("Current search paths:\n");
 
 			for (auto& path : filesystem::get_search_paths())

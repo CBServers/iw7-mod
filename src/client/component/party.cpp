@@ -135,7 +135,8 @@ namespace party
 		{
 			if (file.localized)
 			{
-				return std::format("usermaps\\{}\\{}_{}{}", mapname, game::SEH_GetCurrentLanguageCode(), mapname, file.extension);
+				// english in every language, or players and servers would compare different files
+				return std::format("usermaps\\{}\\eng_{}{}", mapname, mapname, file.extension);
 			}
 			return get_usermap_file_path(mapname, file.extension);
 		}

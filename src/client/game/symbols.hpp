@@ -265,8 +265,10 @@ namespace game
 
 	WEAK symbol<bool()> Sys_IsDatabaseThread{ 0x140BB7B30 };
 
+	WEAK symbol<int()> SEH_GetCurrentLanguage{ 0x140CBAE50 };
 	WEAK symbol<const char* ()> SEH_GetCurrentLanguageCode{ 0x140CBAF50 };
 	WEAK symbol<char* ()> SEH_GetCurrentLanguageName{ 0x140CBB090 };
+	WEAK symbol<int(const char* name, int* langIndex)> SEH_GetLanguageIndexForName{ 0x140CBB0C0 };
 	WEAK symbol<char* (int code)> SEH_GetLanguageName{ 0x140CBB140 };
 
 	WEAK symbol<void(const char* name, int allocDir)> PMem_BeginAlloc{ 0x140CF0E10 };
@@ -463,6 +465,9 @@ namespace game
 	WEAK symbol<PhysicalMemory> g_scriptmem{ 0x147685FC0 };
 
 	WEAK symbol<searchpath_s> fs_searchpaths{ 0x14756DEE0 };
+
+	WEAK symbol<int> loc_defaultLanguage{ 0x1474C6420 };
+	WEAK symbol<dvar_t*> loc_language{ 0x1474C6428 };
 
 	WEAK symbol<DB_LoadData> g_load{ 0x1452A8010 };
 	WEAK symbol<int> g_authLoad_isSecure{ 0x14529DD90 };

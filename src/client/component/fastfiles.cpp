@@ -148,13 +148,22 @@ namespace fastfiles
 			}
 
 			const auto mapname = zone.substr(prefix + 1);
-			const auto path = utils::string::va("usermaps\\%s\\%s", mapname.data(), filename.data());
-			if (mapname.empty() || !utils::io::file_exists(path))
+			if (mapname.empty())
 			{
 				return INVALID_HANDLE_VALUE;
 			}
 
-			return create_file_a(path);
+			// most maps only ship an english zone
+			for (const auto& name : { filename, "eng_" + mapname + ".ff" })
+			{
+				const std::string path = utils::string::va("usermaps\\%s\\%s", mapname.data(), name.data());
+				if (utils::io::file_exists(path))
+				{
+					return create_file_a(path);
+				}
+			}
+
+			return INVALID_HANDLE_VALUE;
 		}
 
 		HANDLE find_usermap(const std::string& filename)
